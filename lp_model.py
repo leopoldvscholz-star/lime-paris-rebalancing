@@ -34,6 +34,13 @@ Writes (into --out, default reports/lp/<run name>/, ignored by git)
     x.csv           the night plan: all pairs (i, j) with x[i,j] > 0
     cells.csv       per cell: s, bikes given away, bikes received, net inflow, lost trips per day
 
+  only with --duals (dual values and reduced costs of the LP, see write_duals):
+    duals_supply.csv        per cell: dual of (1) supply, value of one extra bike at night
+    duals_demand_cell.csv   per cell: dual of (6) demand (mean and max over hours), stockout share
+    duals_hour.csv          per hour: mean demand dual over cells, lost trips per day
+    duals_start.csv         per cell: dual of (2) morning inventory, value of one extra morning bike
+    reduced_costs.csv       per pair (i, j): distance, x and reduced cost of x
+
 Usage
 -----
     python lp_model.py --area 18                  # small test, 18th arrondissement
@@ -44,6 +51,7 @@ Usage
     python lp_model.py --fixed-returns            # first model version: returns r are fixed data
     python lp_model.py --input model_input_lp/disruption \
         --plan reports/lp/weekday_p3.5_R1.5_alpha0.5/x.csv   # test a fixed night plan on other days
+    python lp_model.py --area 18 --duals          # also write dual values and reduced costs
 """
 
 import argparse
@@ -173,6 +181,109 @@ def write_results(out, run_name, args, model, cells, s, d, keys, A, dist, x, b, 
     print(f"\nresults in {out}")
 
 
+def write_duals(out, model, cells, s, keys, A, dist, x, l, supply_c, start_c, demand_c, max_relocation_c):
+    """Save the dual values (Pi) and reduced costs (RC) of the solved LP.
+
+    Signs follow Gurobi for a minimisation: Pi = change of the objective (EUR per day)
+    if the right-hand side of the constraint rises by 1.
+
+    supply[i]       sent_i <= s_i. Pi <= 0 if binding. -Pi = EUR saved per day by one
+                    more bike at night in cell i that may be relocated.
+    start[i,k]      b[i,1,k] + sent_i - received_i == s_i. sum_k Pi = change of the
+                    objective if cell i had one more bike every morning (Pi <= 0 usually).
+    demand[i,t,k]   y + l == d. Pi <= p/|K|, because the extra trip can always be lost.
+                    With --fixed-returns Pi is also >= 0. With endogenous returns Pi can be
+                    < 0: a served trip brings its bike back to other cells (pi * Y), which
+                    can save lost trips there.
+                    dual_it = sum_k Pi = EUR per day if demand in cell i, hour t rises by
+                    one trip on every day (at most p).
+
+    The values are read as lists in the order of the keys (no extra dicts), so this
+    also works for the full model with ~717k variables.
+    Returns a dict with headline numbers for summary.json.
+    """
+    I = list(cells["cell"])
+    K = sorted({k for (i, t, k) in keys})
+
+    # (1) supply: one dual per cell.
+    supply_pi = model.getAttr("Pi", [supply_c[i] for i in I])
+    x_val = model.getAttr("X", [x[arc] for arc in A])
+    sent = {i: 0.0 for i in I}
+    for (i, j), value in zip(A, x_val):
+        sent[i] += value
+    supply = pd.DataFrame({"cell": I, "arrondissement": list(cells["arrondissement"]),
+                           "s": [s[i] for i in I], "sent": [sent[i] for i in I],
+                           "pi_supply": supply_pi})
+    supply["value_per_extra_night_bike"] = -supply["pi_supply"] + 0.0   # + 0.0 turns -0.0 into 0.0
+    supply.to_csv(out / "duals_supply.csv", index=False)
+
+    # (6) demand: one dual per (i, t, k). Sum over the days k gives dual_it.
+    hourly = pd.DataFrame(keys, columns=["cell", "t", "day"])
+    hourly["pi"] = model.getAttr("Pi", [demand_c[key] for key in keys])
+    hourly["lost"] = model.getAttr("X", [l[key] for key in keys])
+    hourly["stockout"] = hourly["lost"] > 1e-6
+    per_it = hourly.groupby(["cell", "t"]).agg(dual_it=("pi", "sum"), lost=("lost", "sum"),
+                                               stockout=("stockout", "sum")).reset_index()
+
+    # Per cell: mean and max over the hours of dual_it, share of (t, k) with lost trips.
+    demand_cell = per_it.groupby("cell").agg(dual_mean_over_hours=("dual_it", "mean"),
+                                             dual_max_over_hours=("dual_it", "max"),
+                                             stockouts=("stockout", "sum"),
+                                             hours=("t", "count")).reset_index()
+    demand_cell["stockout_share"] = demand_cell["stockouts"] / (demand_cell["hours"] * len(K))
+    demand_cell = demand_cell.drop(columns=["stockouts", "hours"])
+    demand_cell = cells[["cell", "arrondissement"]].merge(demand_cell, on="cell", how="left")
+    demand_cell.to_csv(out / "duals_demand_cell.csv", index=False)
+
+    # Per hour: mean over the cells of dual_it, lost trips per day (sum_i mean_k l).
+    demand_hour = per_it.groupby("t").agg(dual_mean_over_cells=("dual_it", "mean"),
+                                          lost_per_day=("lost", "sum")).reset_index()
+    demand_hour["lost_per_day"] /= len(K)
+    demand_hour.to_csv(out / "duals_hour.csv", index=False)
+    del hourly, per_it
+
+    # (2) morning inventory: one dual per (i, k), summed over the days k.
+    start_keys = [(i, k) for i in I for k in K]
+    start_pi = model.getAttr("Pi", [start_c[key] for key in start_keys])
+    start_sum = {i: 0.0 for i in I}
+    for (i, k), value in zip(start_keys, start_pi):
+        start_sum[i] += value
+    start = pd.DataFrame({"cell": I, "arrondissement": list(cells["arrondissement"]),
+                          "pi_start_sum": [start_sum[i] for i in I]})
+    start["value_per_extra_morning_bike"] = -start["pi_start_sum"] + 0.0
+    start.to_csv(out / "duals_start.csv", index=False)
+
+    # Reduced costs of x: RC >= 0 for x at its lower bound 0 in a minimisation.
+    # An unused pair with RC ~ 0 could enter the plan at no extra cost (alternative optimum).
+    rc = pd.DataFrame({"i": [i for (i, j) in A], "j": [j for (i, j) in A],
+                       "dist": [dist[arc] for arc in A], "x": x_val,
+                       "rc": model.getAttr("RC", [x[arc] for arc in A])})
+    rc.to_csv(out / "reduced_costs.csv", index=False)
+    unused = rc[rc["x"] <= 1e-6]
+    zero_rc = int((unused["rc"] < 1e-6).sum())
+
+    headline = {
+        "duals": True,
+        "share_cells_supply_binding": float((supply["pi_supply"].abs() > 1e-6).mean()),
+        "mean_value_per_extra_night_bike": float(supply["value_per_extra_night_bike"].mean()),
+        "max_value_per_extra_night_bike": float(supply["value_per_extra_night_bike"].max()),
+        "unused_arcs_zero_rc": zero_rc,
+    }
+    if max_relocation_c is not None:
+        headline["dual_max_relocation"] = max_relocation_c.Pi
+
+    print("\n=== duals ===")
+    print(f"cells with binding supply       {headline['share_cells_supply_binding']:.1%}")
+    print(f"value of extra night bike       mean {headline['mean_value_per_extra_night_bike']:.3f}, "
+          f"max {headline['max_value_per_extra_night_bike']:.3f} EUR per day")
+    if max_relocation_c is not None:
+        print(f"dual of max_relocation          {headline['dual_max_relocation']:.4f} EUR per day per bike")
+    print(f"unused pairs with RC < 1e-6     {zero_rc:,} of {len(unused):,} (alternative optima)")
+    print("\n20 cheapest unused pairs (reduced cost):")
+    print(unused.nsmallest(20, "rc").round(4).to_string(index=False))
+    return headline
+
+
 # ---- Parameters -------------------------------------------------------------
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -194,6 +305,8 @@ parser.add_argument("--fixed-returns", action="store_true",
 parser.add_argument("--plan", default=None,
                     help="x.csv of an earlier run: use this night plan instead of optimising x (a test, not an optimisation)")
 parser.add_argument("--out", default=None, help="output folder (default reports/lp/<run name>)")
+parser.add_argument("--duals", action="store_true",
+                    help="also write dual values and reduced costs (duals_*.csv, reduced_costs.csv)")
 args = parser.parse_args()
 
 # Calibrated alpha: with x = 0 the model then serves as many trips as were observed
@@ -308,11 +421,11 @@ model.setObjective(relocation_cost + lost_cost, GRB.MINIMIZE)
 
 # Constraint (1): supply.
 # A cell cannot give away more bikes than it has at night.
-model.addConstrs((sent[i] <= s[i] for i in I), name="supply")
+supply_c = model.addConstrs((sent[i] <= s[i] for i in I), name="supply")
 
 # Constraint (2): morning inventory.
 # Bikes at the start of hour 1 = night bikes - bikes sent away + bikes received.
-model.addConstrs((b[i, 1, k] == s[i] - sent[i] + received[i] for i in I for k in K), name="start")
+start_c = model.addConstrs((b[i, 1, k] == s[i] - sent[i] + received[i] for i in I for k in K), name="start")
 
 if args.fixed_returns:
     # Constraint (4), first version: hourly inventory balance with the observed returns.
@@ -344,11 +457,12 @@ else:
                       for (i, t, k) in keys), name="serve")
 
 # Constraint (6): every trip asked for is either served or lost.
-model.addConstrs((y[key] + l[key] == d[key] for key in keys), name="demand")
+demand_c = model.addConstrs((y[key] + l[key] == d[key] for key in keys), name="demand")
 
 # Constraint (7), optional: at most M bikes relocated per night.
+max_relocation_c = None
 if M is not None:
-    model.addConstr(x.sum() <= M, name="max_relocation")
+    max_relocation_c = model.addConstr(x.sum() <= M, name="max_relocation")
 
 model.update()
 t_built = time.perf_counter()
@@ -366,3 +480,19 @@ if model.Status != GRB.OPTIMAL:
 
 write_results(out, run_name, args, model, cells, s, d, keys, A, dist, x, b, y, l,
               (t_built - t_start, t_solved - t_built), plan_dropped)
+
+# Optional: dual values and reduced costs. Only an LP has them (this model is always an LP).
+if args.duals:
+    if model.IsMIP:
+        print("\n--duals skipped: the model is not an LP, Gurobi has no dual values")
+    else:
+        if args.baseline or args.plan:
+            # x is fixed by its bounds: duals of (1) are then 0 and the reduced costs of x
+            # only show what a move would be worth, not a choice of the model.
+            print("\nnote: x is fixed (--baseline or --plan), so supply duals and reduced costs of x "
+                  "are trivial; start and demand duals are still meaningful")
+        headline = write_duals(out, model, cells, s, keys, A, dist, x, l,
+                               supply_c, start_c, demand_c, max_relocation_c)
+        summary = json.loads((out / "summary.json").read_text())
+        summary.update(headline)
+        (out / "summary.json").write_text(json.dumps(summary, indent=2))
