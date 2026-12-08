@@ -27,17 +27,36 @@ The base plans (fitted on October) are fixed (`--plan`) and run on unseen days 2
 | weekday, new days re-optimised (upper bound) | 26 | 10,241 | 7,680 | -25.0% | 35,843 | 29,443 (-17.9%) | 3,291 |
 | weekend, in-sample | 4 | 11,427 | 8,854 | -22.5% | 39,996 | 32,840 (-17.9%) | 2,458 |
 | **weekend, new days** | 11 | 6,387 | 6,310 | **-1.2%** | 22,353 | 23,760 (**+6.3%**) | 2,222 |
-| weekend, new days re-optimised (upper bound) | 11 | 6,387 | 4,116 | -35.6% | 22,353 | 16,861 (-24.6%) | 3,180 |
+| weekend, new days re-optimised (upper bound) | 11 | 6,387 | 4,116 | -35.6% | 22,353 | 16,861 (-24.6%) | 3,179 |
 
 Of the planned bikes, 178 (weekday) and 236 (weekend) are not moved on the new days because their
-origin cell has fewer bikes at night. Demand on the new days is much lower than in October
-(corrected demand/day: weekdays 51,669 vs 68,345; weekends 41,663 vs 68,747), i.e. November is a
-different, colder regime.
+origin cell has fewer bikes at night.
+
+Input data, October fit vs new days (from `model_input_lp/{base,new}/summary.md`):
+
+| day type | data set | days | bikes at night, sum(s) | rentals/day | corrected demand/day | correction |
+|---|---|---|---|---|---|---|
+| weekday | October (02.-16.10.) | 10 | 6,707 | 56,464 | 68,346 | +21.0% |
+| weekday | new days | 26 | 7,048 | 41,557 | 51,669 | +24.3% |
+| weekend | October (03.-11.10.) | 4 | 6,384 | 57,248 | 68,747 | +20.1% |
+| weekend | new days | 11 | 6,916 | 35,250 | 41,663 | +18.2% |
+
+Corrected demand on the new days is **24.4% lower on weekdays and 39.4% lower on weekends** than in
+October. We have no weather or event data, so we do not attribute the drop to a cause. Odd detail:
+the fleet at night is about 5% larger (7,048 vs 6,707 bikes on weekdays), yet the share of demand
+lost without relocation rises from 17.7% (12,082 / 68,346) to 19.8% (10,241 / 51,669). Part of the
+measured drop may therefore come from how demand is estimated (censoring correction), not only from
+real demand.
+
+Choice of days: 17.-26.10. is skipped because it was already used in D2 as the "disruption" stress
+test. 11.11. (Armistice, public holiday) is excluded; the weekdays 27.-30.10. fall in the school
+holidays (Toussaint) and are **kept**. 01.12. has no data, 02.12. has no night snapshot and 06.12.
+has an incomplete hour, so they drop out automatically.
 
 **Takeaway.** On 26 unseen weekdays the October plan still cuts lost trips by 6.0% and saves about
 680 EUR/day, in line with the hold-out estimate (-5%) and far below the in-sample -17%; the
-weekend plan, fitted on only 4 warm October days, barely helps (-1.2%) and costs more than it
-saves (+6.3%). A plan re-optimised on the new days would cut lost trips by 25% (weekday), so the
+weekend plan, fitted on only 4 October days, barely helps (-1.2%) and costs more than it
+saves (+6.3%) - weak evidence either way, given the 4-day fit. A plan re-optimised on the new days would cut lost trips by 25% (weekday), so the
 gap is about fitting the plan to current demand, not about relocation as such: the plan should be
 re-fitted regularly (e.g. weekly, on recent days).
 
@@ -59,8 +78,9 @@ Dual of the cap sum x <= M (EUR/day saved by allowing one more bike): M = 250: 5
 1000: 2.40, 1500: 0.97 (0 without cap, where 2,090 are moved). The first 500 bikes give 45% of the
 uncapped reduction in lost trips, 1,000 give 73%, 1,500 give 90%.
 
-**Takeaway.** The result is robust to the cost parameters: halving or doubling h, v or Q changes
-lost trips by less than 2% and the relocation effect stays at -16 to -18%; h (handling per bike)
+**Takeaway.** The result is robust to the cost parameters: over the tested ranges (h 0.3-1.5,
+v 0.65-5.2, Q 5-30) lost trips change by less than 2% versus the base case, and the reduction
+versus no relocation stays between -15.6% (h = 1.5) and -17.6% (h = 0.3); h (handling per bike)
 matters most, because at ~1.1 km per move the van cost per bike (v·d/Q ~ 0.10 EUR) is small next
 to h. The cap M shows strongly decreasing returns (the 250th bike is worth 5.6 EUR/day, the 1,500th
 only 1.0 EUR/day), so a smaller crew moving ~1,000-1,500 bikes keeps most of the benefit. alpha
@@ -72,36 +92,50 @@ again) but hardly the relative benefit of relocation.
 `lp_model.py --duals` writes the duals (Gurobi `Pi`) of constraints (1) supply, (2) morning inventory,
 (6) demand and (7) the cap, and the reduced costs (`RC`) of x. Objective = EUR per day, so a dual is
 the EUR/day change if the right-hand side rises by one (for (2) and (6) summed over the 10 days, i.e.
-"one more bike every morning" / "one more trip every day in that hour").
+"one more bike every morning" / "one more trip every day in that hour"). The start, cap and demand
+duals were checked against small right-hand-side changes in a re-solve (review, area 18) and match.
 
 | Quantity | Value |
 |---|---|
 | value of one more bike in the morning, constraint (2): mean / median / max over cells | 5.22 / 5.95 / 7.22 EUR/day |
-| cells where one more morning bike is worth 0 | 138 (all in the 12th/16th: Bois de Vincennes / Boulogne) |
-| cells with binding supply (1) (cell sends all its bikes and would send more) | 180 of 1,178; 162 of them in the 12th/16th (mostly the Bois, s ~ 0) |
-| cells with >= 1 bike at night emptied completely by the plan | 125 |
-| mean demand dual (6) per (cell, hour), max possible = p = 3.50 | 0.37 EUR/day; highest at 18:00 (0.54), negative at 07:00 (-0.18) |
+| cells where this value is between 5 and 7.22 EUR/day | 81% of 1,178 |
+| cells where one more morning bike is worth 0 | 138 (130 of them in the 12th/16th, i.e. Bois de Vincennes / Boulogne; 8 elsewhere) |
+| mean demand dual (6) per (cell, hour), max possible = p = 3.50 | 0.37 EUR/day; highest at 18:00 (0.54) |
 | cell-hours with lost trips | 20.4% (47 cells have lost trips in > 50% of their hours) |
 | pairs (i, j) used by the plan / unused | 946 / 79,380 |
 | unused pairs with reduced cost 0 (alternative optimal plans) | 191; median RC of unused pairs 0.78 EUR |
 
+Note on `duals_headline.csv`: `hour_highest_dual = 12` is the hour index t (t = 1 is 07:00), i.e.
+18:00, not 12:00.
+
 Most valuable cells for one more morning bike (all ~7.0-7.2 EUR/day, i.e. two more trips served
 per day): the edge of the Bois de Boulogne in the 16th (cell 545_18129: receives 19.7 bikes and still
 loses 82 trips/day, stockouts in 78% of its hours) and Belleville / Ménilmontant in the 19th/20th
-(cells 583-587 / 18135-18139). Per arrondissement the mean value is highest in the 10th, 19th, 9th
-and 18th (6.5-6.7 EUR/day), lowest in the 12th and 16th (2.9 and 4.3) because of the Bois.
+(cells 583-587 / 18135-18139). Per arrondissement the mean value is highest in the 19th, 10th, 9th
+and 18th (6.66 / 6.65 / 6.57 / 6.47 EUR/day), lowest in the 12th and 16th (2.9 and 4.3) because of
+the Bois.
 
-**Takeaway (plain English).** The binding resource is the fleet itself: in almost every cell one
-more bike in the morning would be worth 5-7 EUR/day (1.5-2 extra trips), which is the same order
-everywhere, so relocation can only shift bikes between cells whose values differ by more than the
-cost of a move (~0.77 EUR). The supply constraint binds in the bike "reservoirs" (Bois de Vincennes
-and Boulogne, outer 12th/16th) that the plan empties completely, and demand is tightest in the
-evening peak (18:00) and in the north-east (18th-20th) and the 7th/10th; an extra early-morning
-(07:00) trip actually *lowers* cost because the returned bike is redistributed to busier cells.
+**Supply duals (1): not reported.** 150 of the 180 cells where (1) binds have no bikes at night
+(s = 0). There the dual is not unique (one more bike changes the cost by 0.00 in a re-solve, while
+Gurobi reports about -2.1), and these cells make up 96% of the total supply-dual value. The supply
+duals, and the fields `cells_supply_binding`, `value_per_extra_night_bike`, `mean/max_value_movable_night_bike`
+in `duals_headline.csv` / `duals_cells.csv` / `summary.json`, should not be cited. (Also, the supply
+dual is the value of being allowed to send one more bike away, not of one more physical bike.)
 
-Caveats: the LP is degenerate (191 unused pairs with RC = 0, many s = 0 cells with non-zero supply
-duals), so individual cell duals are not unique; use the patterns, not single values. Duals are
-marginal (one bike/trip); for large changes use the M sweep.
+**07:00 demand dual is a model effect.** The mean demand dual is negative at 07:00 (-0.18). In the
+model a served trip returns its bike spread over the city by the return shares pi, which acts like a
+free relocation. This is a property of the model formulation, not a real-world finding, and should
+only be mentioned as such.
+
+**Takeaway (plain English).** Within the model, the binding resource is the fleet itself: in 81% of
+cells one more bike in the morning would be worth 5-7.2 EUR/day (1.5-2 extra trips), the same order
+almost everywhere, so relocation can only shift bikes between cells whose values differ by more than
+the cost of a move (~0.77 EUR). Demand is tightest in the evening peak (18:00) and in the north-east
+(19th, 10th, 9th, 18th).
+
+Caveats: the LP is degenerate (191 unused pairs with RC = 0; non-unique duals in s = 0 cells), so
+individual cell duals are not unique; use the patterns, not single values. Duals are marginal (one
+bike/trip); for large changes use the M sweep.
 
 ## What failed / deviations
 
@@ -109,8 +143,8 @@ marginal (one bike/trip); for large changes use the M sweep.
 - New days are 26 weekdays + 11 weekend days, not ~27 + ~12: 01.12. has no data, 02.12. therefore
   has no night snapshot, 06.12. has an hour with < 30 usable minutes (all dropped automatically by
   `build_model_inputs.py`), and **11.11. (Armistice, public holiday) was excluded on purpose**
-  (`--exclude 2026-11-11`). Check you agree with dropping 11.11.; including it would add one
-  holiday-like weekday.
+  (`--exclude 2026-11-11`). The school-holiday weekdays 27.-30.10. are kept. 17.-26.10. is not
+  used because it was the D2 disruption set.
 - The weekend in-sample plan rests on only 4 days (03./04./10./11.10.), so the weekend new-day result
   is weak evidence either way.
 - The runs were started by an earlier, interrupted session on the same task (batch scripts in
@@ -119,6 +153,10 @@ marginal (one bike/trip); for large changes use the M sweep.
   `collect_d3_tables.py` in this folder is a leftover of that session, superseded by
   `d3_tables.py` and not used; its header says "Written by Grok Bot", origin unclear - treat it as
   AI-written and ignore it (it is not committed).
+- Corrected after review (2026-12-08): supply-dual counts/values removed (artefact of s = 0 cells),
+  "138 zero-value cells all in the 12th/16th" (130 are), "colder regime" (no weather data), the
+  "125 cells emptied" count (not reproducible, no script computes it), the 07:00 dual reframed as a
+  model effect, h range -15.6 to -17.6%, weekend demand drop (-39.4%) added, nits fixed.
 - Not done (not asked / time): per-day breakdown of the new-day test, weekend sensitivity, duals of
   the hourly balance (4) and serve (5) constraints.
 
