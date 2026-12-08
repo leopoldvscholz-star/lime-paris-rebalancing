@@ -34,7 +34,7 @@ recommendation to rotate ids for privacy. Consequences and the workaround are in
 | `reconstruct_trips.py` | classifies consecutive sightings of a chain into trip / ops / unclear, writes `reports/trips.csv`. Thresholds are parameters (top of file + CLI flags). |
 | `trip_stats.py` | trips per hour, event shares, duration/distance distributions, low-range share; PNG plots in `reports/`. |
 | `fetch_parking_zones.py` | downloads Paris Open Data on-street bike parking where free-floating bikes may park, aggregates capacity per grid cell / arrondissement. |
-| `.github/workflows/collect-loop.yml` | **active collector**: self-chaining ~5.5 h jobs, real 2-min polling, commits every 10 min to the `data` branch. |
+| `.github/workflows/collect-loop.yml` | collector (**stopped**: `collect-loop`, `collect-lime-paris` and `keepalive` disabled on 2026-12-07): self-chaining ~5.5 h jobs, real 2-min polling, commits every 10 min to the `data` branch. |
 | `.github/workflows/collect.yml` | manual single snapshot (the cron schedule never fired; superseded by the loop). |
 | `.github/workflows/daily-release.yml` | daily 03:40 UTC: merges yesterday's snapshots into `lime_paris_YYYY-MM-DD.csv.gz` on the release `daily-data`. |
 | `.github/workflows/keepalive.yml` | weekly: empty commit if `main` is older than 45 days (GitHub disables schedules after 60 idle days). |
@@ -42,6 +42,7 @@ recommendation to rotate ids for privacy. Consequences and the workaround are in
 | `lp_model.py` | LP rebalancing model in gurobipy (see "Model"). |
 | `plot_plan_map.py` | map of a night plan: cells coloured by net inflow, arrondissement borders. |
 | `round_plan.py` | rounds a night plan `x.csv` to whole bikes, for evaluation with `lp_model.py --plan`. |
+| `d3_tables.py` | collects the D3 runs (new days, sensitivity, dual values) into tables and plots in `reports/d3/`. |
 | `merge_day.py` | merges one day of per-snapshot files into a single daily csv.gz (stdlib). |
 | `deploy/` | systemd unit + setup script for a small Linux VM; bootstrap script for the `data` branch. |
 
@@ -445,6 +446,48 @@ rentals/day 57,381, corrected demand/day 70,154):
 
 With 06.10. the plan avoids 2,063 lost trips/day (base case: 2,059) with 26 more
 bikes moved, so the base-case result does not depend on leaving that day out.
+
+### D3 analyses: new days, sensitivity, dual values
+
+Results, tables and plots: `reports/d3/SUMMARY.md` (tables/plots are rebuilt by `python d3_tables.py`
+from the runs in `reports/lp/d3/`). Runs take 2 s to 6 min each, ~1 h in total.
+
+```bash
+O=reports/lp/d3
+# base runs (weekday with dual values, weekend) and no relocation
+python lp_model.py --duals --out $O/base_weekday_duals
+python lp_model.py --baseline --out $O/baseline_weekday
+python lp_model.py --day-type weekend --out $O/base_weekend
+python lp_model.py --day-type weekend --baseline --out $O/baseline_weekend
+
+# (1) new-day test: unseen days 27.10.-05.12., 11.11. (holiday) excluded; 01./02./06.12. are
+#     dropped automatically (missing data / no night snapshot / incomplete hour)
+python build_model_inputs.py --data-dir ../lime-data/daily \
+    --first-day 2026-10-27 --last-day 2026-12-06 --exclude 2026-11-11 --out model_input_lp/new
+for dt in weekday weekend; do
+    python lp_model.py --input model_input_lp/new --day-type $dt --baseline --out $O/new_${dt}_baseline
+    python lp_model.py --input model_input_lp/new --day-type $dt --out $O/new_${dt}_opt
+done
+python lp_model.py --input model_input_lp/new --plan $O/base_weekday_duals/x.csv --out $O/new_weekday_plan
+python lp_model.py --input model_input_lp/new --day-type weekend --plan $O/base_weekend/x.csv --out $O/new_weekend_plan
+
+# (2) sensitivity, weekdays, plan re-optimised
+for h in 0.3 1.0 1.5; do python lp_model.py --h $h --out $O/h_$h; done
+for v in 0.65 2.6 5.2; do python lp_model.py --v $v --out $O/v_$v; done
+for Q in 5 10 30; do python lp_model.py --Q $Q --out $O/Q_$Q; done
+for M in 250 500 1000 1500; do python lp_model.py --M $M --duals --out $O/M_$M; done
+for a in 0.25 0.75; do
+    python lp_model.py --alpha $a --out $O/alpha_$a
+    python lp_model.py --alpha $a --baseline --out $O/alpha_${a}_baseline
+done
+
+python d3_tables.py      # -> reports/d3/*.csv, *.png
+```
+
+Expected key numbers (lost trips/day, no relocation -> plan): weekday new days 10,241 -> 9,626
+(-6.0 %, base plan) / 7,680 (re-optimised); weekend new days 6,387 -> 6,310 (-1.2 %) / 4,116;
+M = 250 / 500 / 1000 / 1500: 11,556 / 11,150 / 10,571 / 10,224; mean value of one more morning
+bike (dual of (2)) 5.22 EUR/day.
 
 ## Politeness
 
