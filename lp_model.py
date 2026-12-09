@@ -52,6 +52,12 @@ Usage
     python lp_model.py --input model_input_lp/disruption \
         --plan reports/lp/weekday_p3.5_R1.5_alpha0.5/x.csv   # test a fixed night plan on other days
     python lp_model.py --area 18 --duals          # also write dual values and reduced costs
+
+  D3 what-ifs
+    python lp_model.py --demand-scale 1.2         # demand 20 % higher in every cell and hour
+    python lp_model.py --demand-scale 0.9         # 10 % of the observed trips were Lime operations
+    python lp_model.py --demand-correction 0      # no correction for empty minutes (d = rentals)
+    python lp_model.py --area 18 --stop-cost 5    # MIP: fixed cost of EUR 5 per used pair (van stop)
 """
 
 import argparse
@@ -150,6 +156,9 @@ def write_results(out, run_name, args, model, cells, s, d, keys, A, dist, x, b, 
         "plan": args.plan, "plan_bikes_dropped": plan_dropped,
         "p": args.p, "h": args.h, "v": args.v, "Q": args.Q, "R": args.R, "M": args.M,
         "alpha": None if args.fixed_returns else args.alpha, "fixed_returns": args.fixed_returns,
+        "demand_scale": args.demand_scale, "demand_correction": args.demand_correction,
+        "stop_cost": args.stop_cost, "pairs_used": int(len(plan)),
+        "mip_gap": model.MIPGap if model.IsMIP else None,
         "cells": len(I), "arcs": len(A), "variables": model.NumVars, "constraints": model.NumConstrs,
         "build_seconds": round(seconds[0], 1), "solve_seconds": round(seconds[1], 1),
         "objective": model.ObjVal,
@@ -300,6 +309,8 @@ def solve_with_highs(out, run_name, args, model, cells, s, d, keys, A, dist, sta
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
     h.readModel(str(mps))
+    if args.stop_cost is not None:
+        h.setOptionValue("mip_rel_gap", args.mip_gap)
     t0 = time.perf_counter()
     h.run()
     solve_seconds = time.perf_counter() - t0
@@ -329,6 +340,8 @@ def solve_with_highs(out, run_name, args, model, cells, s, d, keys, A, dist, sta
         "baseline": args.baseline, "plan": args.plan, "plan_bikes_dropped": plan_dropped,
         "p": args.p, "h": args.h, "v": args.v, "Q": args.Q, "R": args.R, "M": args.M,
         "alpha": None if args.fixed_returns else args.alpha, "fixed_returns": args.fixed_returns,
+        "demand_scale": args.demand_scale, "demand_correction": args.demand_correction,
+        "stop_cost": args.stop_cost, "pairs_used": int(len(plan)),
         "cells": len(I), "arcs": len(A), "variables": model.NumVars, "constraints": model.NumConstrs,
         "build_seconds": round(build_seconds, 1), "solve_seconds": round(solve_seconds, 1),
         "objective": objective, "relocation_cost": objective - args.p * lost_per_day,
@@ -384,6 +397,16 @@ parser.add_argument("--solver", default="gurobi", choices=["gurobi", "highs"],
                     help="gurobi (default) or highs: the same gurobipy model is written to an MPS file and "
                          "solved with HiGHS (highspy), e.g. when only the size-limited Gurobi licence is available. "
                          "With highs only summary.json, x.csv and (with --duals) duals_start.csv are written.")
+parser.add_argument("--demand-scale", type=float, default=1.0,
+                    help="multiply the demand d of every cell, hour and day by this factor (D3 what-if: "
+                         "1.2 = demand spike, 0.9 / 0.8 = 10 / 20 %% of the observed trips were Lime operations)")
+parser.add_argument("--demand-correction", type=float, default=1.0,
+                    help="share lambda of the empty-minute correction that is kept: "
+                         "d = rentals + lambda * (d - rentals). 1 = base case, 0 = observed rentals only")
+parser.add_argument("--stop-cost", type=float, default=None,
+                    help="fixed cost (EUR) per used relocation pair (i, j), i.e. per van stop. Adds a binary "
+                         "z[i,j] per pair and turns the LP into a MIP; meant for one arrondissement (--area)")
+parser.add_argument("--mip-gap", type=float, default=0.005, help="relative MIP gap for --stop-cost (default 0.5 %%)")
 args = parser.parse_args()
 
 # Calibrated alpha: with x = 0 the model then serves as many trips as were observed
@@ -411,6 +434,12 @@ if args.baseline:
     run_name += "_baseline"                               # x = 0
 if args.plan:
     run_name += "_plan-" + Path(args.plan).parent.name    # fixed plan of another run
+if args.demand_scale != 1.0:
+    run_name += f"_dscale{args.demand_scale:g}"          # demand what-if
+if args.demand_correction != 1.0:
+    run_name += f"_dcorr{args.demand_correction:g}"      # share of the empty-minute correction
+if args.stop_cost is not None:
+    run_name += f"_stop{args.stop_cost:g}"                # fixed cost per van stop (MIP)
 
 out = Path(args.out) if args.out else BASE_DIR / "reports" / "lp" / run_name
 out.mkdir(parents=True, exist_ok=True)
@@ -432,8 +461,12 @@ s_table = s_table[(s_table["day_type"] == args.day_type) & s_table["cell"].isin(
 s = dict(zip(s_table["cell"], s_table["s"]))
 
 # d[i,t,k] demand and r[i,t,k] returns, for every cell, hour t = 1..18 and day k.
-hourly = pd.read_csv(input_dir / "hourly.csv.gz", usecols=["day_type", "day", "cell", "t", "r", "d"])
-hourly = hourly[(hourly["day_type"] == args.day_type) & hourly["cell"].isin(I)]
+hourly = pd.read_csv(input_dir / "hourly.csv.gz", usecols=["day_type", "day", "cell", "t", "r", "rentals", "d"])
+hourly = hourly[(hourly["day_type"] == args.day_type) & hourly["cell"].isin(I)].copy()
+# D3 what-ifs on demand (both 1 in the base case, so d is unchanged):
+# keep only a share lambda of the empty-minute correction, then scale all demand.
+hourly["d"] = hourly["rentals"] + args.demand_correction * (hourly["d"] - hourly["rentals"])
+hourly["d"] = hourly["d"] * args.demand_scale
 K = sorted(hourly["day"].unique())
 T = sorted(hourly["t"].unique())
 keys = list(zip(hourly["cell"], hourly["t"], hourly["day"]))
@@ -493,6 +526,16 @@ received = {i: gp.quicksum(x[arc] for arc in in_arcs[i]) for i in I}
 
 # Objective: relocation cost + average cost of lost trips per day.
 relocation_cost = gp.quicksum(c[arc] * x[arc] for arc in A)
+
+# Optional (D3 what-if, --stop-cost f): a van stop costs f EUR, whatever it carries.
+# Binary z[i,j] = 1 if pair (i, j) is used; x[i,j] <= s_i * z[i,j] (a cell can never send
+# more than s_i, so s_i is a valid big-M). Objective + f * sum z. This makes the model a MIP.
+z = None
+if args.stop_cost is not None:
+    z = model.addVars(A, vtype=GRB.BINARY, name="z")
+    model.addConstrs((x[i, j] <= s[i] * z[i, j] for (i, j) in A), name="stop")
+    relocation_cost = relocation_cost + args.stop_cost * z.sum()
+    model.Params.MIPGap = args.mip_gap
 lost_cost = (1 / len(K)) * gp.quicksum(p * l[key] for key in keys)
 model.setObjective(relocation_cost + lost_cost, GRB.MINIMIZE)
 
@@ -557,6 +600,8 @@ model.optimize()
 t_solved = time.perf_counter()
 if model.Status != GRB.OPTIMAL:
     raise SystemExit(f"no optimal solution, Gurobi status {model.Status}")
+if z is not None:
+    print(f"MIP: {sum(z[arc].X > 0.5 for arc in A):,} van stops (used pairs), gap {model.MIPGap:.2%}")
 
 # ---- Results ----------------------------------------------------------------
 
