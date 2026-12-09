@@ -1,0 +1,7 @@
+setting,demand_per_day,lost_no_reloc,lost_plan,lost_change_pct,bikes_moved,mean_dist_km,relocation_cost,cost_no_reloc,cost_plan,saving_per_day,avoided_per_bike,fixed_base_plan_lost,fixed_base_plan_change_pct,fixed_base_plan_saving
+"base (x 1.0, full correction)",68345,12082,10024,-17.0,2090,1.12,1602,42289,36685,5604,0.99,,,
+demand x 0.8,54676,7975,5970,-25.1,2200,1.12,1688,27914,22583,5331,0.91,6118.0,-23.3,4898.0
+demand x 0.9,61511,9938,7911,-20.4,2141,1.12,1642,34783,29330,5453,0.95,7972.0,-19.8,5280.0
+demand x 1.2,82015,16902,14769,-12.6,1978,1.1,1514,59157,53206,5951,1.08,14823.0,-12.3,5674.0
+0 % of the demand correction,56464,3499,2806,-19.8,943,1.17,727,12246,10549,1697,0.73,,,
+50 % of the demand correction,62405,7025,5399,-23.1,1699,1.14,1307,24587,20203,4385,0.96,,,

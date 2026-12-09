@@ -321,6 +321,8 @@ def solve_with_highs(out, run_name, args, model, cells, s, d, keys, A, dist, sta
     lp_data, sol = h.getLp(), h.getSolution()
     col = dict(zip(lp_data.col_names_, sol.col_value))
     objective = h.getInfo().objective_function_value
+    if args.stop_cost is not None:
+        print(f"MIP (HiGHS): gap {h.getInfo().mip_gap:.2%}")
 
     I = list(cells["cell"])
     K = sorted({k for (i, t, k) in keys})
@@ -342,6 +344,7 @@ def solve_with_highs(out, run_name, args, model, cells, s, d, keys, A, dist, sta
         "alpha": None if args.fixed_returns else args.alpha, "fixed_returns": args.fixed_returns,
         "demand_scale": args.demand_scale, "demand_correction": args.demand_correction,
         "stop_cost": args.stop_cost, "pairs_used": int(len(plan)),
+        "mip_gap": h.getInfo().mip_gap if args.stop_cost is not None else None,
         "cells": len(I), "arcs": len(A), "variables": model.NumVars, "constraints": model.NumConstrs,
         "build_seconds": round(build_seconds, 1), "solve_seconds": round(solve_seconds, 1),
         "objective": objective, "relocation_cost": objective - args.p * lost_per_day,

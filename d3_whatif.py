@@ -64,7 +64,7 @@ def run_list():
         runs.append((f"area{a}_baseline", ["--area", str(a), "--baseline"]))
         runs.append((f"area{a}_lp", ["--area", str(a)]))
         for f in STOP_COSTS:
-            runs.append((f"area{a}_stop_{f:g}", ["--area", str(a), "--stop-cost", str(f)]))
+            runs.append((f"area{a}_stop_{f:g}", ["--area", str(a), "--stop-cost", str(f), "--mip-gap", "0.01"]))
     return runs
 
 
