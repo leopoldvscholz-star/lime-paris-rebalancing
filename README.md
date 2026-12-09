@@ -261,6 +261,10 @@ leave the model, so relocation helps much less (kept for comparison in the repor
    "Academic license ...", not "Restricted license".
 4. Snapshot data: download the daily files from the `daily-data` release, e.g.
    `gh release download daily-data -R leopoldvscholz-star/lime-paris-rebalancing -D ../lime-data/daily`.
+5. Paris boundaries (not in git, `data/` is ignored): download the Paris Open Data set
+   "Quartiers administratifs" as GeoJSON
+   (<https://opendata.paris.fr/explore/dataset/quartier_paris/export/>) and save it as
+   `data/reference/quartiers_paris.geojson`. `build_model_inputs.py` builds the 300 m grid from it.
 
 ### Step 1: model inputs (`build_model_inputs.py`, ~10 s per day)
 
@@ -511,6 +515,18 @@ python d3_fleet_cost.py                                          # reports/d3/fl
 Expected: weekdays, 5 test weeks (22 days), lost trips vs no relocation: October plan -4.5 %, plan of
 week w-1 -10.5 % (saves 922 EUR/day), re-optimised -34.4 %; weekends: October +1.1 %, w-1 +0.6 %.
 Value of one more morning bike at p = 1: mean 1.38 EUR/day.
+
+#### D3: what-ifs (`d3_whatif.py`)
+
+Announced in D2 and added for the final report: cost of a lost trip p = 1 / 2 / 5 / 7, demand x 0.8 /
+0.9 / 1.2 (operations share 20 / 10 %, demand spike; plan re-optimised and base plan kept fixed),
+0 % / 50 % of the empty-minute correction, and a fixed cost per van stop (MIP with a binary per pair,
+`--stop-cost`, solved for the 18th and 15th arrondissement).
+
+```bash
+python d3_whatif.py --run             # Gurobi; add --solver highs without a full licence (slow, ~30 min per full-city LP)
+python d3_whatif.py --tables          # reports/d3/whatif_p.csv, whatif_demand.csv, whatif_stop.csv, whatif.png
+```
 
 ## Politeness
 
