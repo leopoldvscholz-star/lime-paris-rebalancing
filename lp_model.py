@@ -284,6 +284,79 @@ def write_duals(out, model, cells, s, keys, A, dist, x, l, supply_c, start_c, de
     return headline
 
 
+def solve_with_highs(out, run_name, args, model, cells, s, d, keys, A, dist, start_c, plan_dropped, build_seconds):
+    """Solve the built gurobipy model with HiGHS instead of Gurobi (--solver highs).
+
+    The model is written to an MPS file (allowed with the size-limited Gurobi licence,
+    which refuses to optimise models above 2,000 variables), read and solved by HiGHS,
+    and the variable values are matched back by name. Writes summary.json and x.csv
+    with the same keys as write_results (minus the per-cell table and fleet check), and
+    with --duals duals_start.csv (dual of (2), summed over the days, same sign as Gurobi Pi).
+    """
+    import highspy
+
+    mps = out / "model.mps"
+    model.write(str(mps))
+    h = highspy.Highs()
+    h.setOptionValue("output_flag", False)
+    h.readModel(str(mps))
+    t0 = time.perf_counter()
+    h.run()
+    solve_seconds = time.perf_counter() - t0
+    mps.unlink()
+    status = h.getModelStatus()
+    if status != highspy.HighsModelStatus.kOptimal:
+        raise SystemExit(f"HiGHS: no optimal solution, status {h.modelStatusToString(status)}")
+    lp_data, sol = h.getLp(), h.getSolution()
+    col = dict(zip(lp_data.col_names_, sol.col_value))
+    objective = h.getInfo().objective_function_value
+
+    I = list(cells["cell"])
+    K = sorted({k for (i, t, k) in keys})
+    xs = [(i, j, dist[i, j], col.get(f"x[{i},{j}]", 0.0)) for (i, j) in A]
+    plan = pd.DataFrame([r for r in xs if r[3] > 1e-6], columns=["i", "j", "dist", "x"])
+    plan.to_csv(out / "x.csv", index=False)
+    moved = plan["x"].sum()
+    mean_dist = (plan["x"] * plan["dist"]).sum() / moved if moved > 0 else 0.0
+    demand_per_day = sum(d.values()) / len(K)
+    lost_per_day = sum(col[f"l[{i},{t},{k}]"] for (i, t, k) in keys) / len(K)
+    served_per_day = sum(col[f"y[{i},{t},{k}]"] for (i, t, k) in keys) / len(K)
+    sent = {i: 0.0 for i in I}
+    for (i, j, _, value) in xs:
+        sent[i] += value
+    summary = {
+        "run": run_name, "solver": "highs", "day_type": args.day_type, "days": K, "area": args.area,
+        "baseline": args.baseline, "plan": args.plan, "plan_bikes_dropped": plan_dropped,
+        "p": args.p, "h": args.h, "v": args.v, "Q": args.Q, "R": args.R, "M": args.M,
+        "alpha": None if args.fixed_returns else args.alpha, "fixed_returns": args.fixed_returns,
+        "cells": len(I), "arcs": len(A), "variables": model.NumVars, "constraints": model.NumConstrs,
+        "build_seconds": round(build_seconds, 1), "solve_seconds": round(solve_seconds, 1),
+        "objective": objective, "relocation_cost": objective - args.p * lost_per_day,
+        "lost_cost_per_day": args.p * lost_per_day,
+        "demand_per_day": demand_per_day, "served_per_day": served_per_day, "lost_per_day": lost_per_day,
+        "lost_share": lost_per_day / demand_per_day, "bikes_moved": moved, "mean_distance_km": mean_dist,
+        "max_sent_minus_s": max(sent[i] - s[i] for i in I),
+    }
+    if args.duals:
+        row = dict(zip(lp_data.row_names_, sol.row_dual))
+        start_sum = {i: sum(row[start_c[i, k].ConstrName] for k in K) for i in I}
+        start = pd.DataFrame({"cell": I, "arrondissement": list(cells["arrondissement"]),
+                              "pi_start_sum": [start_sum[i] for i in I]})
+        start["value_per_extra_morning_bike"] = -start["pi_start_sum"] + 0.0
+        start.to_csv(out / "duals_start.csv", index=False)
+        summary["mean_value_morning_bike"] = float(start["value_per_extra_morning_bike"].mean())
+        summary["median_value_morning_bike"] = float(start["value_per_extra_morning_bike"].median())
+    (out / "summary.json").write_text(json.dumps(summary, indent=2))
+    print(f"\n=== {run_name} (HiGHS) ===")
+    print(f"solve time {solve_seconds:.1f} s, objective {objective:,.2f} EUR per day")
+    print(f"lost trips per day   {lost_per_day:,.0f} of {demand_per_day:,.0f}")
+    print(f"bikes relocated      {moved:,.0f}, mean distance {mean_dist:.2f} km")
+    if args.duals:
+        print(f"value of one more morning bike: mean {summary['mean_value_morning_bike']:.3f}, "
+              f"median {summary['median_value_morning_bike']:.3f} EUR per day")
+    print(f"results in {out}")
+
+
 # ---- Parameters -------------------------------------------------------------
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -307,6 +380,10 @@ parser.add_argument("--plan", default=None,
 parser.add_argument("--out", default=None, help="output folder (default reports/lp/<run name>)")
 parser.add_argument("--duals", action="store_true",
                     help="also write dual values and reduced costs (duals_*.csv, reduced_costs.csv)")
+parser.add_argument("--solver", default="gurobi", choices=["gurobi", "highs"],
+                    help="gurobi (default) or highs: the same gurobipy model is written to an MPS file and "
+                         "solved with HiGHS (highspy), e.g. when only the size-limited Gurobi licence is available. "
+                         "With highs only summary.json, x.csv and (with --duals) duals_start.csv are written.")
 args = parser.parse_args()
 
 # Calibrated alpha: with x = 0 the model then serves as many trips as were observed
@@ -470,6 +547,11 @@ print(f"model: {model.NumVars:,} variables, {model.NumConstrs:,} constraints, "
       f"built in {t_built - t_start:.0f} s")
 
 # ---- Solve ------------------------------------------------------------------
+
+if args.solver == "highs":
+    solve_with_highs(out, run_name, args, model, cells, s, d, keys, A, dist, start_c, plan_dropped,
+                     t_built - t_start)
+    raise SystemExit(0)
 
 model.optimize()
 t_solved = time.perf_counter()

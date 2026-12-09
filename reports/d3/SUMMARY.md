@@ -1,6 +1,7 @@
-# D3 analyses – summary (branch `d3-analyses`, run 2026-12-07)
+# D3 analyses – summary (branch `d3-analyses`, runs 2026-12-07; sections 4-5 added 2026-12-09)
 
-All runs: all of Paris (1,178 cells of 300 m), R = 1.5 km, p = 3.50 EUR, Gurobi 13.0.3, Academic licence.
+All runs: all of Paris (1,178 cells of 300 m), R = 1.5 km, p = 3.50 EUR, Gurobi 13.0.3, Academic licence
+(sections 1-3). Sections 4-5: same model solved with HiGHS (`lp_model.py --solver highs`), see section 4.
 Base case unless stated: weekdays 02.-16.10. (10 days, without 06.10.), h = 0.67, v = 1.30, Q = 15,
 no cap M, alpha = 0.5 (weekend alpha = 0.75). "Cost/day" = LP objective = relocation cost + 3.50 x lost trips.
 "No relocation" = same days with x = 0 (`--baseline`).
@@ -137,6 +138,77 @@ Caveats: the LP is degenerate (191 unused pairs with RC = 0; non-unique duals in
 individual cell duals are not unique; use the patterns, not single values. Duals are marginal (one
 bike/trip); for large changes use the M sweep.
 
+## 4. Rolling re-fit (run 2026-12-09; `d3_rolling.py`, `rolling_refit.csv`, `rolling_summary.csv`, `rolling_refit.png`)
+
+New days split into calendar weeks w1-w6 (w1 27.10.-01.11., w2 02.-08.11., w3 09.-15.11. without
+11.11., w4 16.-22.11., w5 23.-29.11., w6 30.11.-06.12.; 01./02./06.12. drop out as before). Each week
+has its own inputs (`model_input_lp/roll_w*`), so a test week is never seen by the plan fitted for it.
+Weekdays per week: 4/5/4/5/5/3; weekend days 2/2/2/2/2/1. Per test week w2-w6, same days: no relocation,
+October plan fixed, plan of week w-1 fixed, plan of week w-2 fixed (w3-w6), plan re-optimised on week
+w (in-sample bound). 50 runs, all optimal.
+
+**Solver: HiGHS, not Gurobi.** In this session only the size-limited Gurobi licence was available
+(academic WLS licence not reachable from the sandbox). New option `lp_model.py --solver highs`
+writes the unchanged gurobipy model to MPS and solves it with HiGHS (highspy). Check on the base
+weekday case (`reports/lp/d3/highs_check_base_weekday`): objective 36,684.89 (Gurobi 36,684.89),
+10,024 lost/day, 2,090 bikes, 1.12 km - identical. Morning-bike duals: 97.4% of cells within 0.01 EUR
+of Gurobi, mean 5.17 vs 5.22, median 5.94 vs 5.95, 138 zero cells in both (differences = alternative
+optimal duals of the degenerate LP). HiGHS is much slower (33 min vs minutes for the 10-day model).
+
+| Weekdays, w2-w6 (22 days), day-weighted | lost/day | vs no reloc. | saving EUR/day | bikes moved |
+|---|---|---|---|---|
+| no relocation | 8,815 | - | - | 0 |
+| October plan | 8,420 | -4.5% | -31 | 1,838 |
+| plan of week w-1 | 7,891 | **-10.5%** | **922** | 2,972 |
+| re-optimised on week w (in-sample) | 5,783 | -34.4% | 7,817 | 3,587 |
+| w3-w6 only (17 days): October / w-2 / w-1 / re-opt | | -4.2 / -10.4 / -12.2 / -36.1% | -136 / 863 / 1,217 / 7,879 | |
+
+Per week (weekdays, lost trips vs no relocation): October -5.2/-3.7/-3.7/-4.5/-5.6%, w-1
+-5.3/-7.2/-15.2/-12.9/-12.2% (w2..w6). The w-1 plan loses fewer trips than the October plan in every
+week (w2 only marginally; in w2 it saves less money: -81 vs +327 EUR/day). 419-603 of the ~3,000
+bikes of a weekly plan are not moved in the next week (origin cell has fewer bikes at night).
+
+Weekends (w2-w6, 9 days): October +1.1% lost trips (+1,757 EUR/day cost vs no relocation), w-1 +0.6%
+(+1,956 EUR/day), re-optimised -60.1%. Plans fitted on one weekend (2 days, 1 day in w6) over-fit and
+do not transfer.
+
+**Takeaway.** On weekdays a weekly re-fit more than doubles the out-of-sample reduction (-10.5% vs
+-4.5%) and turns a break-even plan into one saving ~920 EUR/day. A two-week-old plan is almost as
+good, so the gain comes from fitting on November demand, not from freshness. Against the in-sample
+bound it closes only ~20% of the gap, but that bound over-fits 3-5 days (re-optimising on all 26
+new weekdays gives -25%). Not tested: longer rolling windows (several weeks), multi-weekend fits.
+The October plan's -4.5% here vs -6.0% in section 1: w1 is not a test week, and the empty-hour
+demand correction is estimated per input set (weekly vs 26 days).
+
+## 5. Fleet cost vs value of one more morning bike (`d3_fleet_cost.py`, `fleet_cost.csv`, `fleet_cost_breakeven.csv`, `fleet_cost.png`)
+
+No documented Lime e-bike purchase price, lifetime or per-bike operating cost was found in the repo
+or the Notion notes, and web search was not available in this session. The comparison therefore uses
+an **assumed** grid, not data: price 1,000 / 1,500 / 2,000 / 3,000 EUR, lifetime 1 / 2 / 3 / 5 years,
+extra opex 0 / 1 / 2 EUR/day; daily cost = price / (365 x lifetime) + opex. Do not cite these as
+Lime figures.
+
+Two value levels (dual of (2), weekdays, from `duals_start.csv`):
+- p = 3.50 (revenue per trip, base run `base_weekday_duals`, Gurobi): mean 5.22, median 5.95 EUR/day (~1.5 trips).
+- p = 1.00 (lower end of the D2 range, close to EBITDA/trip ~USD 0.70; new run `reports/lp/d3/p_1_duals`,
+  HiGHS): mean 1.38, median 1.50, max 2.14 EUR/day (~1.4 trips), 138 zero cells. That run: 10,451
+  lost/day, 1,149 bikes moved, 1.01 km, objective 11,321.83 EUR/day.
+
+Break-even purchase price at the mean value (`fleet_cost_breakeven.csv`):
+
+| lifetime | p 3.50, no opex | p 3.50, +1 EUR/day | p 1.00 (margin; opex already deducted) |
+|---|---|---|---|
+| 1 y | 1,905 | 1,540 | 503 |
+| 2 y | 3,809 | 3,079 | 1,007 |
+| 3 y | 5,714 | 4,619 | 1,510 |
+| 5 y | 9,523 | 7,698 | 2,517 |
+
+**Takeaway.** Physically, one more morning bike serves ~1.4-1.5 more trips/day in a typical cell, at
+both p levels. In revenue terms that easily covers any plausible bike cost; in margin terms only a
+cheap (~EUR 1,000), long-lived (>= 2 years) bike pays. The answer hinges on Lime's real unit cost,
+which we do not have. Caveats: duals are marginal (first extra bike), weekend value not computed
+(weekday value applied to all days), degenerate LP (cell duals not unique).
+
 ## What failed / deviations
 
 - Nothing blocked: Gurobi Academic licence worked, all 27 runs solved to optimality (solve time 2 s to 6.3 min).
@@ -159,6 +231,14 @@ bike/trip); for large changes use the M sweep.
   model effect, h range -15.6 to -17.6%, weekend demand drop (-39.4%) added, nits fixed.
 - Not done (not asked / time): per-day breakdown of the new-day test, weekend sensitivity, duals of
   the hourly balance (4) and serve (5) constraints.
+- 2026-12-09 session (rolling re-fit, fleet cost): Gurobi academic licence not reachable from the
+  sandbox (`Model too large for size-limited license`), so all new LP runs use `--solver highs`
+  (validated, section 4). One duplicate solve of `weekday_fit_w5` (started by the main loop while a
+  parallel job was already solving it) crashed when the other process deleted the shared temporary
+  `model.mps`; the parallel job had already read the file and finished cleanly (14:45), so no result
+  is affected. The earlier `p_1_duals` attempt with Gurobi failed for the licence reason and was
+  re-run with HiGHS. Notion search and web search were not permitted, so D1 references and v/Q
+  sources remain open (see report TODOs).
 
 ## AI-usage statement (code)
 
@@ -172,6 +252,9 @@ Per file (all commits of each file are co-authored by Claude):
   `vanish_diagnosis.py`, `build_demand.py`, `demand_report.py`, `archive/*`
 - Model: `build_model_inputs.py`, `lp_model.py` (incl. the D3 `--duals` export, `write_duals`),
   `round_plan.py`, `plot_plan_map.py`
+- D3 rolling re-fit / fleet cost (2026-12-09, Claude Opus 5.5): `d3_rolling.py`, `d3_fleet_cost.py`,
+  `lp_model.py --solver highs` (`solve_with_highs`), sections 4-5 of this summary and the matching
+  report sections.
 - D3 (this branch): `d3_tables.py` (all tables and plots in this folder), this summary text and the
   README section "D3 analyses" were written by Claude Opus 5.5 in this session. The `--duals` code
   in `lp_model.py` and the run batch scripts were written by an AI assistant in the earlier,

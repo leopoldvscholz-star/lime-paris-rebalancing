@@ -43,6 +43,8 @@ recommendation to rotate ids for privacy. Consequences and the workaround are in
 | `plot_plan_map.py` | map of a night plan: cells coloured by net inflow, arrondissement borders. |
 | `round_plan.py` | rounds a night plan `x.csv` to whole bikes, for evaluation with `lp_model.py --plan`. |
 | `d3_tables.py` | collects the D3 runs (new days, sensitivity, dual values) into tables and plots in `reports/d3/`. |
+| `d3_rolling.py` | D3 rolling re-fit test: weekly inputs, runs and tables (`reports/d3/rolling_*`). |
+| `d3_fleet_cost.py` | D3: value of one more morning bike vs an assumed bike-cost grid (`reports/d3/fleet_cost*`). |
 | `merge_day.py` | merges one day of per-snapshot files into a single daily csv.gz (stdlib). |
 | `deploy/` | systemd unit + setup script for a small Linux VM; bootstrap script for the `data` branch. |
 
@@ -488,6 +490,27 @@ Expected key numbers (lost trips/day, no relocation -> plan): weekday new days 1
 (-6.0 %, base plan) / 7,680 (re-optimised); weekend new days 6,387 -> 6,310 (-1.2 %) / 4,116;
 M = 250 / 500 / 1000 / 1500: 11,556 / 11,150 / 10,571 / 10,224; mean value of one more morning
 bike (dual of (2)) 5.22 EUR/day.
+
+#### D3: rolling re-fit and fleet cost (HiGHS)
+
+`lp_model.py --solver highs` writes the same gurobipy model to an MPS file and solves it with HiGHS
+(`pip install highspy`) - for machines with only the size-limited Gurobi licence. It writes
+`summary.json`, `x.csv` and, with `--duals`, `duals_start.csv`. Base weekday case: identical
+objective (36,684.89 EUR/day), lost trips and plan size as Gurobi; ~30 min instead of minutes.
+
+```bash
+# rolling re-fit: 6 calendar weeks of new days, plan of week w-1 / w-2 / October tested on week w
+python d3_rolling.py --build --data-dir ../lime-data/daily      # model_input_lp/roll_w1..w6
+python d3_rolling.py --run --solver highs                        # 50 runs -> reports/lp/d3/rolling/
+python d3_rolling.py --tables                                    # reports/d3/rolling_*.csv/.png
+# fleet cost: value of one more morning bike at p = 3.50 and p = 1 vs an ASSUMED bike-cost grid
+python lp_model.py --p 1 --duals --solver highs --out reports/lp/d3/p_1_duals
+python d3_fleet_cost.py                                          # reports/d3/fleet_cost*.csv/.png
+```
+
+Expected: weekdays, 5 test weeks (22 days), lost trips vs no relocation: October plan -4.5 %, plan of
+week w-1 -10.5 % (saves 922 EUR/day), re-optimised -34.4 %; weekends: October +1.1 %, w-1 +0.6 %.
+Value of one more morning bike at p = 1: mean 1.38 EUR/day.
 
 ## Politeness
 
