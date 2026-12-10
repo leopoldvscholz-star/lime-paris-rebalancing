@@ -8,14 +8,7 @@ Jadyn Park (jsp2226), Leopold Vitus Scholz (lvs2139), Peilun Ma (pm3413), Yuning
 <https://github.com/leopoldvscholz-star/lime-paris-rebalancing/releases/tag/daily-data> (public release, one
 file per day, 30.09.–08.12.2026).
 
-**AI-usage statement.** We used Claude (Anthropic) as a coding and writing assistant. Claude wrote
-and debugged the code (data collection, trip reconstruction, demand correction, model, D3 runs,
-tables and figures; every such commit carries a `Co-Authored-By: Claude` trailer), ran the D3 model
-runs, and drafted this report from our run outputs. A second, independent Claude review re-computed
-the key numbers from the raw outputs. The team chose the problem and the data source, made the
-modelling decisions (grid size, two-stage formulation, endogenous returns, cost parameters, which
-days to use, which analyses to run), discussed every result with our CA, and edited the final text.
-All numbers come from the run outputs in the repository.
+**AI-usage statement.** We used Claude (Anthropic) to write and debug the code, run the model and draft the text. All modelling decisions and the final text are ours, and every number comes from the run outputs in the repository.
 
 ---
 
@@ -176,7 +169,7 @@ HiGHS reproduces Gurobi exactly (EUR 36,684.89, 10,024 lost trips, 2,090 bikes).
 
 ## 5. Sensitivity analysis
 
-In every run below the plan is re-optimised on the 10 base weekdays (plot: `reports/d3/sensitivity.png`).
+In every run below the plan is re-optimised on the 10 base weekdays (Figure 3).
 
 | Parameter | Values | Lost/day | vs no reloc. | Bikes moved |
 |---|---|---|---|---|

@@ -9,7 +9,7 @@
 \usepackage{graphicx,booktabs,tabularx,array,enumitem,xcolor,fancyhdr,titlesec,caption}
 \usepackage[hidelinks]{hyperref}
 \usepackage{xurl}
-\usepackage{microtype}
+\usepackage{microtype,needspace,etoolbox}
 
 \definecolor{d2blue}{RGB}{31,88,155}
 \definecolor{d2gray}{RGB}{110,110,110}
@@ -22,6 +22,7 @@
 
 \titleformat{\section}{\large\bfseries\color{d2blue}}{\thesection.}{0.5em}{}
 \titleformat{\subsection}{\normalsize\bfseries\color{d2blue}}{\thesubsection}{0.5em}{}
+\pretocmd{\section}{\Needspace{8\baselineskip}}{}{}
 \titlespacing*{\section}{0pt}{12pt}{4pt}
 \titlespacing*{\subsection}{0pt}{8pt}{3pt}
 
@@ -53,7 +54,7 @@
 \vspace{4pt}
 \noindent\colorbox{boxbg}{\begin{minipage}{\dimexpr\linewidth-2\fboxsep\relax}
 \small\vspace{3pt}
-\runin{AI-usage statement.}We used Claude (Anthropic) as a coding and writing assistant. Claude wrote and debugged the code (data collection, trip reconstruction, demand correction, model, D3 runs, tables and figures; every such commit carries a \texttt{Co-Authored-By: Claude} trailer), ran the D3 model runs, and drafted this report from our run outputs. A second, independent Claude review re-computed the key numbers from the raw outputs. The team chose the problem and the data source, made the modelling decisions (grid size, two-stage formulation, endogenous returns, cost parameters, which days to use, which analyses to run), discussed every result with our CA, and edited the final text. All numbers come from the run outputs in the repository.
+\runin{AI-usage statement.}We used Claude (Anthropic) to write and debug the code, run the model and draft the text. All modelling decisions and the final text are ours, and every number comes from the run outputs in the repository.
 \vspace{3pt}\end{minipage}}
 
 % ---------------- 1 ----------------
@@ -196,7 +197,7 @@ The previous week's plan beats the October plan in every test week, and a two-we
 % ---------------- 5 ----------------
 \section{Sensitivity Analysis}\label{sec:sens}
 
-In every run below the plan is re-optimised on the 10 base weekdays (plot: \texttt{reports/d3/sensitivity.png}).
+In every run below the plan is re-optimised on the 10 base weekdays (Figure~\ref{fig:sens}).
 
 \begin{table}[htbp]
 \centering\small
@@ -232,6 +233,13 @@ demand correction kept & 0\% & 2,806 & \mn19.8\%$^{**}$ & 943\\
 \end{tabular}\\[2pt]
 {\footnotesize $^{*}$ versus no relocation at the same $\alpha$ (13,689 / 11,090 lost trips per day). $^{**}$ versus no relocation with the same correction (3,499 / 7,025).}
 \end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{sensitivity.png}
+\caption{Sensitivity on weekdays: lost trips per day (top) and bikes moved per night (bottom) for $h$, $v$, $Q$, the cap $M$ and $\alpha$; the orange ring marks the base case.}
+\label{fig:sens}
+\end{figure}
 
 \runin{Costs $h$, $v$, $Q$.}Over wide ranges lost trips change by less than 2\% and the reduction stays between \mn15.6\% and \mn17.6\%. Handling cost matters most, because at 1.1\,km per move the van cost per bike ($\approx\EUR0.10$) is small next to $h$; a higher $h$ mainly removes the least valuable moves.
 
