@@ -228,7 +228,7 @@ benefit.
 **What if riders walk to a neighbouring cell?** Our base case treats every request in an empty cell
 as lost, following the 95% found for Paris [3]. If instead a share ρ of these riders walked on and
 found a bike, a lost trip would only cost (1 − ρ)·p. For ρ = 20% / 40% this is p = EUR 2.80 / 2.10,
-which lies inside the p range of Section 5 , where relocation still cuts lost trips by about 16–17% (optimistic, because it assumes the
+which lies inside the p range of Section 5, where relocation still cuts lost trips by about 16–17% (optimistic, because it assumes the
 neighbouring cell always has a bike).
 
 **What if every van stop has a fixed cost?** The LP plan moves only 2.2 bikes per pair on average
