@@ -37,9 +37,10 @@ Our answer for Lime's operations manager, on weekdays:
 - **Re-fitting the plan every week** on the previous week more than doubles the benefit on new days
   (−10.5% instead of −4.5%, about EUR 920 per day). This is our main recommendation.
 - The plan is robust to the cost assumptions (handling, van cost, van size: < 2% change in lost
-  trips), and ⟦P-SENTENCE⟧.
+  trips), and relocation pays even if a lost trip is worth only EUR 1 (−13.5% lost trips, EUR 760 per day).
 - Returns diminish quickly: **1,000 bikes per night give 73%** of the benefit, 1,500 give 90%.
-  ⟦STOP-SENTENCE⟧
+  A fixed cost per van stop bundles the plan into half as many stops with twice as many bikes each, for about one point less reduction in lost trips.
+- The euro value depends most on our **demand estimate**: without the correction for empty minutes the saving falls from EUR 5,600 to EUR 1,700 per day.
 - The binding resource is the **fleet itself**: one more bike in the morning would serve about 1.5
   more trips per day in most cells, more than any further relocation achieves.
 
@@ -169,39 +170,35 @@ and w−1, and the in-sample bound. Left weekdays, right weekends.*
 The previous week's plan beats the October plan in every test week, and a two-week-old plan does
 almost as well: what matters is fitting on recent demand, not one-day freshness. On weekends a plan
 fitted on one weekend (2 days) does not transfer (+0.6% lost trips, EUR 1,960 per day more than no
-relocation); two days are too few to fit 80,000 pairs. These runs were solved with the open-source
+relocation); two days are too few to fit 80,000 pairs. Instead of a Monte Carlo simulation we tested the plans on 26 real unseen weekdays and five rolling test weeks; these observed days are our scenarios, with their real spatial and hourly correlations. These runs were solved with the open-source
 solver HiGHS [5] (they ran on a machine with only the size-limited Gurobi licence); on the base case
 HiGHS reproduces Gurobi exactly (EUR 36,684.89, 10,024 lost trips, 2,090 bikes).
 
 ## 5. Sensitivity analysis
 
-In every run below the plan is re-optimised on the 10 base weekdays (Figure 3).
+In every run below the plan is re-optimised on the 10 base weekdays (plot: `reports/d3/sensitivity.png`).
 
 | Parameter | Values | Lost/day | vs no reloc. | Bikes moved |
 |---|---|---|---|---|
 | base | p 3.50, h 0.67, v 1.30, Q 15, α 0.5 | 10,024 | −17.0% | 2,090 |
-| p (EUR/lost trip) | ⟦P-ROW⟧ |
+| p (EUR/lost trip) | 1 / 2 / 5 / 7 | 10,451 / 10,145 / 9,981 / 9,947 | −13.5 / −16.0 / −17.4 / −17.7% | 1,149 / 1,686 / 2,319 / 2,555 |
 | h (EUR/bike) | 0.3 / 1.0 / 1.5 | 9,954 / 10,093 / 10,193 | −17.6 / −16.5 / −15.6% | 2,513 / 1,827 / 1,565 |
 | v (EUR/km) | 0.65 / 2.6 / 5.2 | 10,014 / 10,048 / 10,093 | −17.1 / −16.8 / −16.5% | 2,132 / 1,999 / 1,869 |
 | Q (bikes/van) | 5 / 10 / 30 | 10,073 / 10,035 / 10,014 | −16.6 / −16.9 / −17.1% | 1,919 / 2,043 / 2,132 |
 | α (reuse) | 0.25 / 0.75 | 11,668 / 8,989 | −14.8 / −18.9%* | 1,899 / 2,250 |
-| demand correction | ⟦DCORR-ROW⟧ |
+| demand correction kept | 0% / 50% | 2,806 / 5,399 | −19.8 / −23.1%** | 943 / 1,699 |
 
-\* versus no relocation at the same α (13,689 / 11,090 lost trips per day).
-
-![Sensitivity of lost trips and bikes moved to h, v, Q, M and alpha](sensitivity.png)
-
-*Figure 3. Sensitivity, weekdays: lost trips per day (top) and bikes moved (bottom); ring = base case.*
+\* versus no relocation at the same α (13,689 / 11,090 lost trips per day). ** versus no relocation with the same correction (3,499 / 7,025).
 
 **Costs h, v, Q.** Over wide ranges lost trips change by less than 2% and the reduction stays
 between −15.6% and −17.6%. Handling cost matters most, because at 1.1 km per move the van cost per
 bike (≈ EUR 0.10) is small next to h; a higher h mainly removes the least valuable moves.
 
-**Cost of a lost trip p.** ⟦P-PARAGRAPH⟧
+**Cost of a lost trip p.** p is the most uncertain parameter: Lime's revenue per ride is about EUR 3.15, its EBITDA only about USD 0.70. Relocation pays at every tested value: even at p = EUR 1 the plan moves 1,149 bikes, cuts lost trips by 13.5% and saves EUR 761 per day. Above the base value a higher p buys little: from p = 3.50 to 7 the plan moves 465 more bikes (+22%) but avoids only 77 more lost trips per day. The *plan* is therefore robust to p, but its *euro value* scales with it (EUR 761 to 12,970 per day) and depends on Lime's true margin.
 
 **Calibration α and demand correction.** α changes the *level* of lost trips a lot (it sets how many
 trips one bike can serve per hour) but not the relative benefit of relocation (−14.8% to −18.9%).
-⟦DCORR-PARAGRAPH⟧
+The **demand correction** matters most. Using observed rentals only, the model loses just 3,499 trips per day without relocation instead of 12,082: most "lost trips" are, by construction, the demand we add for minutes in which a cell was empty. The plan then moves only 943 bikes and saves EUR 1,697 per day instead of 5,604 (50% of the correction: 1,699 bikes, EUR 4,385). The relative reduction stays between 17% and 23%, but the euro value of relocation rests on the assumption that riders really wanted bikes in empty cells – supported by [3], but not directly observable in our data.
 
 ## 6. What-if scenarios for Lime's operations team
 
@@ -217,14 +214,21 @@ The dual of the cap is what one more bike of crew capacity is worth; it falls fr
 250th bike to EUR 0.97 for the 1,500th. A crew moving 1,000–1,500 bikes per night keeps most of the
 benefit.
 
-**What if demand is higher or lower?** ⟦DEMAND-TABLE⟧
+**What if demand is higher or lower?** 
 
-⟦DEMAND-PARAGRAPH⟧
+| Demand level (weekdays) | × 0.8 | × 0.9 | × 1.0 (base) | × 1.2 |
+|---|---|---|---|---|
+| lost trips/day, no relocation | 7,975 | 9,938 | 12,082 | 16,902 |
+| re-optimised plan: change in lost trips / saving per day | −25.1% / EUR 5,331 | −20.4% / EUR 5,453 | −17.0% / EUR 5,604 | −12.6% / EUR 5,951 |
+| base plan kept fixed: change / saving per day | −23.3% / EUR 4,898 | −19.8% / EUR 5,280 | – | −12.3% / EUR 5,674 |
+| bikes moved (re-optimised) | 2,200 | 2,141 | 2,090 | 1,978 |
+
+× 0.9 and × 0.8 stand for 10% and 20% of the observed trips being Lime operations rather than customers (D2 Assumption 7); × 1.2 is a demand spike. The plan hardly changes (1,978–2,200 bikes), and keeping the base plan loses at most 8% of the saving: the plan is robust to the *level* of demand. With 20% more demand the percentage gain shrinks while the euro saving grows – the fleet, not the plan, limits how many extra trips can be served. Since a uniform drop of 20% barely hurts the fixed plan, its weak result on the November days (Section 4) points to a change in *where and when* demand occurs, not only in how much.
 
 **What if riders walk to a neighbouring cell?** Our base case treats every request in an empty cell
 as lost, following the 95% found for Paris [3]. If instead a share ρ of these riders walked on and
 found a bike, a lost trip would only cost (1 − ρ)·p. For ρ = 20% / 40% this is p = EUR 2.80 / 2.10,
-which lies inside the p range of Section 5 ⟦WALK-SENTENCE⟧ (optimistic, because it assumes the
+which lies inside the p range of Section 5 , where relocation still cuts lost trips by about 16–17% (optimistic, because it assumes the
 neighbouring cell always has a bike).
 
 **What if every van stop has a fixed cost?** The LP plan moves only 2.2 bikes per pair on average
@@ -232,14 +236,20 @@ and 36% of its pairs carry less than one bike – a van would not stop for that.
 z_ij per pair with x_ij ≤ s_i z_ij and a cost f per stop (a MIP). The full-city MIP with 80,000
 binaries is too large, so we solved it for two arrondissements (18th and 15th) with the same data.
 
-⟦STOP-TABLE⟧
+| 18th arrondissement, fixed cost per stop | EUR 0 (LP) | EUR 1 | EUR 2 | EUR 5 | EUR 10 |
+|---|---|---|---|---|---|
+| van stops (pairs used) | 61 | 30 | 23 | 17 | 14 |
+| bikes per stop | 3.2 | 6.1 | 7.4 | 9.3 | 10.1 |
+| bikes moved | 196 | 184 | 170 | 158 | 142 |
+| change in lost trips vs no relocation | −28.5% | −27.5% | −26.4% | −25.0% | −23.2% |
+| saving per day incl. stop costs | EUR 363 | EUR 322 | EUR 295 | EUR 240 | EUR 165 |
 
 ![What-ifs: cost of a lost trip and fixed cost per stop](whatif.png)
 
-*Figure 4. Left: bikes moved and share of lost trips avoided as p varies. Right: bikes per van stop
+*Figure 3. Left: bikes moved and share of lost trips avoided as p varies. Right: bikes per van stop
 as the fixed cost per stop rises (MIP, one arrondissement).*
 
-⟦STOP-PARAGRAPH⟧
+A stop cost of only EUR 1 halves the number of stops and doubles the bikes per stop, while the reduction in lost trips falls by one percentage point; even at EUR 10 per stop the plan keeps 80% of the LP's reduction with 14 stops of about 10 bikes. The 15th arrondissement shows the same pattern (86 stops with 2.2 bikes each in the LP, 41 stops with 4.3 bikes at EUR 1, −30.5% vs −29.2% lost trips). The LP's many tiny moves are therefore not essential: a bundled plan keeps most of the benefit. (Inside one arrondissement the reduction is larger than city-wide because bikes cannot leave the area during the day, so we compare these runs only with each other. MIP gaps are below 1%.)
 
 ## 7. Dual values: where would one more bike help?
 
@@ -258,7 +268,7 @@ optimal plans exist), we read patterns, not single cell values.
 
 ![Shadow price of one more morning bike per cell](duals_morning_bike_map.png)
 
-*Figure 5. Value of one more bike in the morning per cell (EUR per day), base weekday plan.*
+*Figure 4. Value of one more bike in the morning per cell (EUR per day), base weekday plan.*
 
 **Why the plan stops at 2,090 bikes.** Almost everywhere a morning bike is worth about the same
 (EUR 5–7). Moving a bike only pays if the receiving cell values it more than the sending cell by at
@@ -276,13 +286,13 @@ internal unit costs.
   in-sample becomes −6% on new weekdays; a weekly re-fit recovers part of it (−10.5%).
 - **Demand estimate.** Demand is inferred from snapshots and corrected for empty minutes (+21–24%).
   It is the least certain input, and its unexplained shift between October and November limits how
-  much a fixed plan can be trusted. ⟦DCORR-LIMIT⟧
+  much a fixed plan can be trusted. Without the correction the saving drops from EUR 5,604 to 1,697 per day (Section 5): this is the assumption the euro results depend on most.
 - **Return model.** Returns follow the observed city-wide return shares of each hour, whatever the
   trip's origin, because changing bike ids make origin–destination pairs unobservable. This acts like
   a small free relocation during the day (it also makes the 07:00 demand dual slightly negative) and
   may overstate how well the system rebalances itself.
 - **Costs.** p, h, v, Q are estimates from public figures, not Lime data; p is revenue, not margin.
-  The plan itself is robust to them ⟦P-LIMIT⟧.
+  The plan itself is robust to them , but the euro value scales with p (EUR 761 per day at p = 1, 5,604 at 3.50).
 - **Operations.** No van routing, shift length or crew size beyond the cap M; battery swaps are not
   modelled. The fixed cost per stop is only solved per arrondissement.
 - **Weekends.** Fitted on 4 days (rolling: 2 days); weekend results are weak evidence either way.
@@ -316,7 +326,7 @@ grid and built a two-stage stochastic LP (716,000 variables) that chooses one ni
 on every observed day, with endogenous returns so that relocated bikes keep being ridden.
 **Results.** In-sample the optimal plan moves about 2,100 bikes per night and cuts lost trips by 17%
 and daily cost by 13% (EUR 36,685 vs 42,289). The plan is robust to the cost assumptions, and 1,000
-bikes per night already give 73% of the benefit. ⟦CONCL-WHATIF⟧ On unseen later weekdays a fixed
+bikes per night already give 73% of the benefit. It stays worthwhile if a lost trip is worth only EUR 1, if demand is 20% higher or lower, and with a fixed cost per van stop, which bundles the plan into fewer, fuller stops at little loss; its euro value, however, depends strongly on our correction for unobserved demand. On unseen later weekdays a fixed
 October plan keeps only −6% (EUR 680 per day), because demand fell by a quarter; re-fitting weekly on
 the previous week doubles that to −10.5% (EUR 920 per day). The duals show that the fleet, not
 relocation, is the binding resource. **Meaning.** Night relocation is worth doing, but only as a
