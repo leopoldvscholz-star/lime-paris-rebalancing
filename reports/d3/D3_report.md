@@ -169,7 +169,7 @@ HiGHS reproduces Gurobi exactly (EUR 36,684.89, 10,024 lost trips, 2,090 bikes).
 
 ## 5. Sensitivity analysis
 
-In every run below the plan is re-optimised on the 10 base weekdays (Figure 3).
+In every run below the plan is re-optimised on the 10 base weekdays (plot: `reports/d3/sensitivity.png`).
 
 | Parameter | Values | Lost/day | vs no reloc. | Bikes moved |
 |---|---|---|---|---|
