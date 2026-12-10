@@ -236,20 +236,22 @@ and 36% of its pairs carry less than one bike – a van would not stop for that.
 z_ij per pair with x_ij ≤ s_i z_ij and a cost f per stop (a MIP). The full-city MIP with 80,000
 binaries is too large, so we solved it for two arrondissements (18th and 15th) with the same data.
 
-| 18th arrondissement, fixed cost per stop | EUR 0 (LP) | EUR 1 | EUR 2 | EUR 5 | EUR 10 |
+| Fixed cost per stop (18th unless noted) | EUR 0 (LP) | EUR 1 | EUR 2 | EUR 5 | EUR 10 |
 |---|---|---|---|---|---|
 | van stops (pairs used) | 61 | 30 | 23 | 17 | 14 |
 | bikes per stop | 3.2 | 6.1 | 7.4 | 9.3 | 10.1 |
 | bikes moved | 196 | 184 | 170 | 158 | 142 |
 | change in lost trips vs no relocation | −28.5% | −27.5% | −26.4% | −25.0% | −23.2% |
 | saving per day incl. stop costs | EUR 363 | EUR 322 | EUR 295 | EUR 240 | EUR 165 |
+| *15th:* van stops / bikes per stop | 86 / 2.2 | 41 / 4.3 | 29 / 5.5 | 24 / 6.1 | 13 / 7.8 |
+| *15th:* change in lost trips / saving per day | −30.5% / EUR 378 | −29.2% / EUR 324 | −27.5% / EUR 287 | −25.8% / EUR 209 | −19.2% / EUR 119 |
 
 ![What-ifs: cost of a lost trip and fixed cost per stop](whatif.png)
 
 *Figure 3. Left: bikes moved and share of lost trips avoided as p varies. Right: bikes per van stop
 as the fixed cost per stop rises (MIP, one arrondissement).*
 
-A stop cost of only EUR 1 halves the number of stops and doubles the bikes per stop, while the reduction in lost trips falls by one percentage point; even at EUR 10 per stop the plan keeps 80% of the LP's reduction with 14 stops of about 10 bikes. The 15th arrondissement shows the same pattern (86 stops with 2.2 bikes each in the LP, 41 stops with 4.3 bikes at EUR 1, −30.5% vs −29.2% lost trips). The LP's many tiny moves are therefore not essential: a bundled plan keeps most of the benefit. (Inside one arrondissement the reduction is larger than city-wide because bikes cannot leave the area during the day, so we compare these runs only with each other. MIP gaps are below 1%.)
+A stop cost of only EUR 1 halves the number of stops and doubles the bikes per stop, while the reduction in lost trips falls by one percentage point; even at EUR 10 per stop the plan keeps 80% of the LP's reduction with 14 stops of about 10 bikes. The 15th arrondissement shows the same pattern up to EUR 5 per stop; at EUR 10 it drops to 13 stops and keeps only 63% of the LP's reduction, so very high stop costs do start to bite. The LP's many tiny moves are therefore not essential: a bundled plan keeps most of the benefit. (Inside one arrondissement the reduction is larger than city-wide because bikes cannot leave the area during the day, so we compare these runs only with each other. MIP gaps are below 1%.)
 
 ## 7. Dual values: where would one more bike help?
 
